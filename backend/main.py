@@ -262,10 +262,10 @@ def _collect_year_day_urls(settings: Settings) -> dict[int, str]:
             kwargs["allowed_hosts"] = settings.allowed_scrape_hosts
         urls = get_urls(**kwargs)
 
-        year_prefix = f"/{settings.advent_year}/"
+        year_month_prefix = f"/{settings.advent_year}/12/"
         day_urls: dict[int, str] = {}
         for url in urls:
-            if year_prefix not in url:
+            if year_month_prefix not in url:
                 continue
             day = get_day(url)
             if day is not None and day not in day_urls:

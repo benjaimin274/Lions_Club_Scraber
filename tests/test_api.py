@@ -62,6 +62,31 @@ def test_calendar_returns_24_slots_when_no_posts_exist(
     assert [slot["day"] for slot in data["days"]] == list(range(1, 25))
 
 
+def test_calendar_ignores_non_december_posts(
+    api_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tag_html = (
+        "<html><body>"
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/11/02/verkaufsstart/">Nov 2</a></header>'
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/10/05/ankuendigung/">Oct 5</a></header>'
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/12/01/gewinnzahlen-1/">Dec 1</a></header>'
+        "</body></html>"
+    )
+    monkeypatch.setattr(
+        requests.Session,
+        "get",
+        lambda self, url, timeout=10: _mock_response(tag_html),
+    )
+
+    response = api_client.get("/api/calendar")
+    assert response.status_code == 200
+    days = {slot["day"]: slot for slot in response.json()["days"]}
+    assert days[1]["available"] is True
+    assert days[2]["available"] is False
+    assert days[5]["available"] is False
+
+
 def test_check_day_valid_and_out_of_range(
     api_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
