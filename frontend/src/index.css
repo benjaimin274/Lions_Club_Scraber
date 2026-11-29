@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at top center, #0e322b 0%, #071e1b 45%, #041114 100%);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  h1, h2, .font-festive {
+    font-family: "Georgia", "Playfair Display", "Times New Roman", serif;
+  }
+}
+
+@keyframes snowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--snow-drift, 24px), 108vh, 0) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+@keyframes twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes goldPulse {
+  0%, 100% {
+    box-shadow: 0 0 16px rgba(245, 196, 81, 0.45), 0 0 32px rgba(245, 196, 81, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(245, 196, 81, 0.78), 0 0 46px rgba(245, 196, 81, 0.32);
+  }
+}
+
+@keyframes doorOpen {
+  0% {
+    transform: perspective(450px) rotateY(0deg) scale(1);
+  }
+  45% {
+    transform: perspective(450px) rotateY(-22deg) scale(1.07);
+  }
+  100% {
+    transform: perspective(450px) rotateY(0deg) scale(1);
+  }
+}
+
+.animate-snowfall {
+  animation: snowfall var(--snow-duration, 12s) linear infinite;
+  animation-delay: var(--snow-delay, 0s);
+}
+
+.animate-twinkle {
+  animation: twinkle var(--twinkle-duration, 2.6s) ease-in-out infinite;
+  animation-delay: var(--twinkle-delay, 0s);
+}
+
+.animate-gold-glow {
+  animation: goldPulse 2.4s ease-in-out infinite;
+}
+
+.animate-door-open {
+  animation: doorOpen 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sleighFly {
+  0% {
+    transform: translate3d(var(--sleigh-x0, -240px), var(--sleigh-y0, 14vh), 0)
+      scaleX(var(--sleigh-dir, 1)) rotate(-4deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  33% {
+    transform: translate3d(var(--sleigh-x1, 30vw), var(--sleigh-y1, 28vh), 0)
+      scaleX(var(--sleigh-dir, 1)) rotate(3deg);
+  }
+  66% {
+    transform: translate3d(var(--sleigh-x2, 68vw), var(--sleigh-y2, 18vh), 0)
+      scaleX(var(--sleigh-dir, 1)) rotate(-3deg);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(
+        var(--sleigh-x3, calc(100vw + 240px)),
+        var(--sleigh-y3, 40vh),
+        0
+      )
+      scaleX(var(--sleigh-dir, 1)) rotate(2deg);
+    opacity: 0;
+  }
+}
+
+@keyframes angelFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(2deg);
+  }
+}
+
+.animate-sleigh-fly {
+  animation: sleighFly var(--sleigh-duration, 12s) linear 1 forwards;
+}
+
+.animate-angel-float {
+  animation: angelFloat var(--angel-duration, 4.2s) ease-in-out infinite;
+  animation-delay: var(--angel-delay, 0s);
+}
