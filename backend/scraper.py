@@ -334,8 +334,9 @@ def parse_post_text_fallback(
     html: str,
     ticket_numbers: list[int],
     excerpt_radius: int = 45,
+    ticket_words: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
-    """Scan article prose for standalone ticket numbers, excluding dates and prices."""
+    """Scan article prose for standalone ticket numbers or configured written-out words."""
     soup = BeautifulSoup(html, "html.parser")
     container = (
         soup.find("div", class_="entry-content")
@@ -349,6 +350,7 @@ def parse_post_text_fallback(
 
     matches: list[dict[str, Any]] = []
     seen_tickets: set[int] = set()
+    seen_words: set[str] = set()
 
     for ticket in ticket_numbers:
         pattern = re.compile(rf"\b{re.escape(str(ticket))}\b")
@@ -368,6 +370,28 @@ def parse_post_text_fallback(
                     "excerpt": text[left:right].strip(),
                 }
             )
+
+    for raw_word in ticket_words:
+        word = raw_word.strip()
+        if not word:
+            continue
+        word_key = word.lower()
+        if word_key in seen_words:
+            continue
+        pattern = re.compile(rf"\b{re.escape(word)}\b", flags=re.IGNORECASE)
+        hit = pattern.search(text)
+        if hit is None:
+            continue
+        seen_words.add(word_key)
+        left = max(0, hit.start() - excerpt_radius)
+        right = min(len(text), hit.end() + excerpt_radius)
+        matches.append(
+            {
+                "ticket_number": word,
+                "excerpt": text[left:right].strip(),
+            }
+        )
+
     return matches
 
 
@@ -377,6 +401,7 @@ def scrape_day(
     session: requests.Session | None = None,
     timeout: float = 10,
     allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
+    ticket_words: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Scrape a single post URL and return a structured per-day result."""
     base_result: dict[str, Any] = {
@@ -419,7 +444,9 @@ def scrape_day(
         base_result["status"] = "won" if wins else "no_win"
         return base_result
 
-    text_matches = parse_post_text_fallback(html, ticket_numbers)
+    text_matches = parse_post_text_fallback(
+        html, ticket_numbers, ticket_words=ticket_words
+    )
     if text_matches:
         base_result["status"] = "text_match"
         base_result["text_matches"] = text_matches
@@ -463,6 +490,7 @@ def scrape_all_days(
                 session=active_session,
                 timeout=settings.request_timeout,
                 allowed_hosts=settings.allowed_scrape_hosts,
+                ticket_words=settings.ticket_number_words,
             )
             days.append(day_result)
             all_wins.extend(day_result["wins"])

@@ -91,6 +91,7 @@ def _settings_cache_key(settings: Settings) -> tuple[Any, ...]:
     return (
         settings.advent_year,
         tuple(settings.ticket_numbers),
+        tuple(settings.ticket_number_words),
         settings.base_tag_url,
         settings.stop_url,
         settings.max_pages,
@@ -361,6 +362,8 @@ def check_day(
         }
         if _supports_kwarg(scrape_day, "allowed_hosts"):
             kwargs["allowed_hosts"] = settings.allowed_scrape_hosts
+        if _supports_kwarg(scrape_day, "ticket_words"):
+            kwargs["ticket_words"] = settings.ticket_number_words
         return scrape_day(url, **kwargs)
 
     cache_key = ("check_day", day, _settings_cache_key(settings))

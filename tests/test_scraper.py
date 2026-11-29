@@ -209,3 +209,34 @@ def test_text_fallback_extractor_and_empty_results():
     )
     assert result_empty["status"] == "error"
     assert result_empty["needs_review"] is True
+
+
+def test_scrape_day_text_fallback_matches_written_number_words(monkeypatch) -> None:
+    from backend.config import load_settings
+
+    monkeypatch.setenv("TICKET_NUMBERS", "630")
+    monkeypatch.setenv("TICKET_NUMBER_WORDS", "sechshundertdreißig, elfhundert")
+    settings = load_settings(env_file=None)
+    assert settings.ticket_number_words == ["sechshundertdreißig", "elfhundert"]
+
+    prose_html = """
+    <html><body>
+      <article><div class="entry-content">
+        <p>Heute gewinnt die Losnummer Sechshundertdreißig einen Gutschein!</p>
+      </div></article>
+    </body></html>
+    """
+    session = MagicMock()
+    session.get.return_value = _mock_response(200, prose_html)
+
+    result = scrape_day(
+        "https://lionshorbsulz.de/2026/12/07/sieben-2026/",
+        ticket_numbers=settings.ticket_numbers,
+        session=session,
+        ticket_words=settings.ticket_number_words,
+    )
+    assert result["status"] == "text_match"
+    assert result["text_fallback"] is True
+    assert result["needs_review"] is True
+    assert result["text_matches"][0]["ticket_number"] == "sechshundertdreißig"
+    assert "Sechshundertdreißig" in result["text_matches"][0]["excerpt"]

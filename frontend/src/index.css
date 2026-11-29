@@ -128,3 +128,22 @@
   animation: angelFloat var(--angel-duration, 4.2s) ease-in-out infinite;
   animation-delay: var(--angel-delay, 0s);
 }
+
+@keyframes winPop {
+  0% {
+    transform: scale(0.92);
+    box-shadow: 0 0 0 rgba(251, 191, 36, 0);
+  }
+  55% {
+    transform: scale(1.03);
+    box-shadow: 0 0 28px rgba(251, 191, 36, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 16px rgba(251, 191, 36, 0.25);
+  }
+}
+
+.animate-win-pop {
+  animation: winPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

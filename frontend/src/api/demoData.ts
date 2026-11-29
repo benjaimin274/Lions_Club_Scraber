@@ -20,7 +20,7 @@ export const DEMO_CONFIG: ConfigResponse = {
   max_pages: 10,
 };
 
-const DEMO_AVAILABLE_DAYS = 3;
+const DEMO_AVAILABLE_DAYS = 4;
 
 export const DEMO_CALENDAR: CalendarResponse = {
   year: 2026,
@@ -60,6 +60,36 @@ const DEMO_DAY_RESULTS: Record<number, DayCheckResult> = {
     text_matches: [],
     text_fallback: false,
     needs_review: false,
+    error: null,
+  },
+  3: {
+    day: 3,
+    date: "03.12.2026",
+    title: "Gewinnzahlen vom 03.12.2026 (unstrukturiert)",
+    url: "https://lionshorbsulz.de/2026/12/03/gewinnzahlen-3/",
+    status: "error",
+    wins: [],
+    text_matches: [],
+    text_fallback: false,
+    needs_review: true,
+    error: "No valid table found",
+  },
+  4: {
+    day: 4,
+    date: "04.12.2026",
+    title: "Gewinnzahlen vom 04.12.2026 (Freitext)",
+    url: "https://lionshorbsulz.de/2026/12/04/gewinnzahlen-4/",
+    status: "text_match",
+    wins: [],
+    text_matches: [
+      {
+        ticket_number: 5678,
+        excerpt:
+          "… die heutige Gewinnzahl 5678 gewinnt einen Einkaufsgutschein über 25 € …",
+      },
+    ],
+    text_fallback: true,
+    needs_review: true,
     error: null,
   },
 };

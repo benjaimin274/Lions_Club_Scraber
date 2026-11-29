@@ -27,6 +27,7 @@ class Settings:
     allowed_origins: list[str] = field(default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS))
     allowed_scrape_hosts: tuple[str, ...] = DEFAULT_ALLOWED_SCRAPE_HOSTS
     enable_docs: bool = False
+    ticket_number_words: list[str] = field(default_factory=list)
 
 
 def _parse_ticket_numbers(raw: str) -> list[int]:
@@ -37,6 +38,12 @@ def _parse_ticket_numbers(raw: str) -> list[int]:
             continue
         numbers.append(int(cleaned))
     return numbers
+
+
+def _parse_ticket_words(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    return [part.strip() for part in raw.split(",") if part.strip()]
 
 
 def _parse_bool(raw: str | None, default: bool = False) -> bool:
@@ -81,4 +88,5 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
         allowed_origins=_parse_origins(os.getenv("ALLOWED_ORIGINS")),
         allowed_scrape_hosts=_parse_scrape_hosts(os.getenv("ALLOWED_SCRAPE_HOSTS")),
         enable_docs=_parse_bool(os.getenv("ENABLE_DOCS"), default=False),
+        ticket_number_words=_parse_ticket_words(os.getenv("TICKET_NUMBER_WORDS")),
     )
