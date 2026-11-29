@@ -59,7 +59,7 @@ function createBurst(
   const particles: Particle[] = [];
   for (let i = 0; i < count; i += 1) {
     const angle = Math.random() * Math.PI * 2;
-    const speed = (2.5 + Math.random() * 8.5) * speedScale;
+    const speed = (3.4 + Math.random() * 9.5) * speedScale;
     const roll = Math.random();
     const kind: Particle["kind"] =
       roll < 0.55 ? "confetti" : roll < 0.82 ? "star" : "spark";
@@ -68,14 +68,14 @@ function createBurst(
       x: originX,
       y: originY,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 2.2 * speedScale,
+      vy: Math.sin(angle) * speed - 2.6 * speedScale,
       size: kind === "confetti" ? 6 + Math.random() * 6 : 4 + Math.random() * 5,
       color: FESTIVE_COLORS[Math.floor(Math.random() * FESTIVE_COLORS.length)],
       rotation: Math.random() * Math.PI * 2,
-      rotationSpeed: (Math.random() - 0.5) * 0.22,
+      rotationSpeed: (Math.random() - 0.5) * 0.28,
       kind,
       life: 0,
-      maxLife: 110 + Math.random() * 75,
+      maxLife: 56 + Math.random() * 32,
     });
   }
   return particles;
@@ -124,32 +124,37 @@ export function WinCelebration({ triggerKey }: WinCelebrationProps) {
 
     const secondWaveTimer = window.setTimeout(() => {
       particles.push(
-        ...createBurst(width * 0.35, height * 0.25, 40, 1.0),
-        ...createBurst(width * 0.65, height * 0.25, 40, 1.0),
+        ...createBurst(width * 0.35, height * 0.25, 40, 1.05),
+        ...createBurst(width * 0.65, height * 0.25, 40, 1.05),
       );
-    }, 380);
+    }, 180);
 
     let frameId = 0;
+    let lastTime = performance.now();
 
-    const tick = () => {
+    const tick = (now: number) => {
+      const step = Math.min((now - lastTime) / 16.667, 2.5);
+      lastTime = now;
+
       ctx.clearRect(0, 0, width, height);
 
       for (let i = particles.length - 1; i >= 0; i -= 1) {
         const p = particles[i];
-        p.life += 1;
+        p.life += step;
         if (p.life >= p.maxLife) {
           particles.splice(i, 1);
           continue;
         }
 
-        p.vx *= 0.985;
-        p.vy = p.vy * 0.985 + 0.14;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rotation += p.rotationSpeed;
+        const drag = Math.pow(0.98, step);
+        p.vx *= drag;
+        p.vy = p.vy * drag + 0.22 * step;
+        p.x += p.vx * step;
+        p.y += p.vy * step;
+        p.rotation += p.rotationSpeed * step;
 
         const progress = p.life / p.maxLife;
-        const alpha = progress > 0.7 ? Math.max(0, (1 - progress) / 0.3) : 1;
+        const alpha = progress > 0.6 ? Math.max(0, (1 - progress) / 0.4) : 1;
 
         ctx.save();
         ctx.globalAlpha = alpha;

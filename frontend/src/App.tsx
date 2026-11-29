@@ -392,22 +392,6 @@ export function App() {
               )}
               Alle verfügbaren Türchen prüfen
             </button>
-            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-              {resetFeedback && (
-                <span className="text-xs font-medium text-emerald-300">
-                  Gespeicherter Türchen-Stand zurückgesetzt.
-                </span>
-              )}
-              <button
-                type="button"
-                disabled={checkingAll || initialLoading}
-                onClick={handleResetSavedDoors}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-emerald-200/75 transition hover:bg-emerald-900/40 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Gespeicherte Türchen zurücksetzen
-              </button>
-            </div>
           </div>
 
           {/* Error Banner */}
@@ -427,6 +411,24 @@ export function App() {
 
         {/* Winter Village 24-Door Path */}
         <WinterVillagePath doors={doors} onCheckDay={handleCheckDay} />
+
+        {/* Reset Saved Doors (placed below the calendar to prevent accidental clicks) */}
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2 px-2">
+          {resetFeedback && (
+            <span className="text-xs font-medium text-emerald-300">
+              Gespeicherter Türchen-Stand zurückgesetzt.
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={checkingAll || initialLoading}
+            onClick={handleResetSavedDoors}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-700/45 bg-emerald-950/60 px-3 py-1.5 text-xs text-emerald-200/80 transition hover:border-amber-300/35 hover:bg-emerald-900/50 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Gespeicherte Türchen zurücksetzen
+          </button>
+        </div>
 
         <footer className="pb-2 text-center text-[11px] text-emerald-200/55">
           Hintergrundmusik: „Jingle Bells“ – Kevin MacLeod (incompetech.com, CC BY 3.0)
