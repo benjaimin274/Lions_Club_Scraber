@@ -72,11 +72,18 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [winCelebrationKey, setWinCelebrationKey] = useState(0);
+  const [resetFeedback, setResetFeedback] = useState(false);
 
   const doorsRef = useRef<DoorState[]>(doors);
   doorsRef.current = doors;
   const configRef = useRef<ConfigResponse | null>(config);
   configRef.current = config;
+
+  useEffect(() => {
+    if (!resetFeedback) return;
+    const timer = window.setTimeout(() => setResetFeedback(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [resetFeedback]);
 
   const loadInitialData = useCallback(async () => {
     setInitialLoading(true);
@@ -172,6 +179,7 @@ export function App() {
       }
 
       setErrorMessage(null);
+      setResetFeedback(false);
       setDoors((prev) =>
         prev.map((d) => (d.day === day ? { ...d, loading: true } : d)),
       );
@@ -214,6 +222,7 @@ export function App() {
   const handleCheckAll = useCallback(async () => {
     setCheckingAll(true);
     setErrorMessage(null);
+    setResetFeedback(false);
 
     try {
       const response = await checkAllDays();
@@ -273,7 +282,7 @@ export function App() {
       })),
     );
     setErrorMessage(null);
-    setStatusMessage("Gespeicherter Türchen-Stand zurückgesetzt.");
+    setResetFeedback(true);
   }, []);
 
   const { totalWins, availableCount, checkedCount } = useMemo(() => {
@@ -383,7 +392,12 @@ export function App() {
               )}
               Alle verfügbaren Türchen prüfen
             </button>
-            <div className="mt-2 flex justify-end">
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+              {resetFeedback && (
+                <span className="text-xs font-medium text-emerald-300">
+                  Gespeicherter Türchen-Stand zurückgesetzt.
+                </span>
+              )}
               <button
                 type="button"
                 disabled={checkingAll || initialLoading}
