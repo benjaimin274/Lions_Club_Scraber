@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, RefreshCw, Ticket, Trophy } from "lucide-react";
+import { Loader2, RefreshCw, RotateCcw, Ticket, Trophy } from "lucide-react";
 import {
   checkAllDays,
   checkDay,
@@ -17,6 +17,12 @@ import type {
   DayCheckResult,
   DoorState,
 } from "./types/api";
+import {
+  clearSavedDoors,
+  isCheckedDoorStatus,
+  loadSavedDoors,
+  saveDoors,
+} from "./utils/doorStorage";
 import { playDoorChime, playWinChord } from "./utils/sound";
 
 function createInitialDoors(): DoorState[] {
@@ -68,6 +74,8 @@ export function App() {
 
   const doorsRef = useRef<DoorState[]>(doors);
   doorsRef.current = doors;
+  const configRef = useRef<ConfigResponse | null>(config);
+  configRef.current = config;
 
   const loadInitialData = useCallback(async () => {
     setInitialLoading(true);
@@ -75,18 +83,56 @@ export function App() {
     try {
       const [cfg, calendar] = await Promise.all([fetchConfig(), fetchCalendar()]);
       setConfig(cfg);
+      const savedByDay = loadSavedDoors(cfg.advent_year, cfg.ticket_numbers);
       setDoors((prev) => {
         const byDay = new Map(calendar.days.map((item) => [item.day, item]));
         return prev.map((door) => {
           const summary = byDay.get(door.day);
           if (!summary) return door;
+          if (!summary.available) {
+            return {
+              ...door,
+              date: summary.date,
+              title: summary.title,
+              url: summary.url,
+              available: false,
+              status: "unavailable",
+              wins: [],
+              textMatches: [],
+              needsReview: false,
+              error: null,
+              loading: false,
+            };
+          }
+
+          const saved = savedByDay.get(door.day);
+          if (saved) {
+            return {
+              ...door,
+              date: summary.date || saved.date,
+              title: summary.title ?? saved.title,
+              url: summary.url ?? saved.url,
+              available: true,
+              status: saved.status,
+              wins: saved.wins,
+              textMatches: saved.textMatches,
+              needsReview: saved.needsReview,
+              error: saved.error,
+              loading: false,
+            };
+          }
+
           return {
             ...door,
             date: summary.date,
             title: summary.title,
             url: summary.url,
-            available: summary.available,
-            status: summary.available ? "unchecked" : "unavailable",
+            available: true,
+            status: "unchecked",
+            wins: [],
+            textMatches: [],
+            needsReview: false,
+            error: null,
             loading: false,
           };
         });
@@ -112,11 +158,7 @@ export function App() {
     async (day: number, forceRefresh = false) => {
       const existingDoor = doorsRef.current.find((d) => d.day === day);
       const alreadyChecked =
-        existingDoor &&
-        (existingDoor.status === "won" ||
-          existingDoor.status === "no_win" ||
-          existingDoor.status === "text_match" ||
-          existingDoor.status === "error");
+        existingDoor !== undefined && isCheckedDoorStatus(existingDoor.status);
 
       if (!forceRefresh) {
         playDoorChime();
@@ -136,11 +178,20 @@ export function App() {
 
       try {
         const result = await checkDay(day);
-        setDoors((prev) =>
-          prev.map((d) =>
+        setDoors((prev) => {
+          const next = prev.map((d) =>
             d.day === day ? applyCheckResultToDoor(d, result) : d,
-          ),
-        );
+          );
+          const activeConfig = configRef.current;
+          if (activeConfig) {
+            saveDoors(
+              activeConfig.advent_year,
+              activeConfig.ticket_numbers,
+              next,
+            );
+          }
+          return next;
+        });
 
         if (result.status === "won") {
           playWinChord();
@@ -186,12 +237,21 @@ export function App() {
         }
       }
 
-      setDoors((prev) =>
-        prev.map((d) => {
+      setDoors((prev) => {
+        const next = prev.map((d) => {
           const res = byDay.get(d.day);
           return res ? applyCheckResultToDoor(d, res) : d;
-        }),
-      );
+        });
+        const activeConfig = configRef.current;
+        if (activeConfig) {
+          saveDoors(
+            activeConfig.advent_year,
+            activeConfig.ticket_numbers,
+            next,
+          );
+        }
+        return next;
+      });
 
       const totalWins = response.wins.length;
       if (totalWins > 0) {
@@ -213,6 +273,26 @@ export function App() {
     }
   }, []);
 
+  const handleResetSavedDoors = useCallback(() => {
+    const activeConfig = configRef.current;
+    if (activeConfig) {
+      clearSavedDoors(activeConfig.advent_year, activeConfig.ticket_numbers);
+    }
+    setDoors((prev) =>
+      prev.map((door) => ({
+        ...door,
+        status: door.available ? "unchecked" : "unavailable",
+        wins: [],
+        textMatches: [],
+        needsReview: false,
+        error: null,
+        loading: false,
+      })),
+    );
+    setErrorMessage(null);
+    setStatusMessage("Gespeicherter Türchen-Stand zurückgesetzt.");
+  }, []);
+
   const { totalWins, availableCount, checkedCount } = useMemo(() => {
     let wins = 0;
     let available = 0;
@@ -220,12 +300,7 @@ export function App() {
 
     for (const door of doors) {
       if (door.available) available += 1;
-      if (
-        door.status === "won" ||
-        door.status === "no_win" ||
-        door.status === "text_match" ||
-        door.status === "error"
-      ) {
+      if (isCheckedDoorStatus(door.status)) {
         checked += 1;
       }
       wins += door.wins.length;
@@ -324,6 +399,17 @@ export function App() {
               )}
               Alle verfügbaren Türchen prüfen
             </button>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                disabled={checkingAll || initialLoading}
+                onClick={handleResetSavedDoors}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-emerald-200/75 transition hover:bg-emerald-900/40 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Gespeicherte Türchen zurücksetzen
+              </button>
+            </div>
           </div>
 
           {/* Feedback / Error Banners */}
