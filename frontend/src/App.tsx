@@ -11,6 +11,7 @@ import { DayDetailModal } from "./components/DayDetailModal";
 import { FairyLights } from "./components/FairyLights";
 import { SantaSleighFlyover } from "./components/SantaSleighFlyover";
 import { Snowfall } from "./components/Snowfall";
+import { WinCelebration } from "./components/WinCelebration";
 import { WinterVillagePath } from "./components/WinterVillagePath";
 import type {
   ConfigResponse,
@@ -62,9 +63,9 @@ export function App() {
   const [doors, setDoors] = useState<DoorState[]>(createInitialDoors);
   const [initialLoading, setInitialLoading] = useState(true);
   const [checkingAll, setCheckingAll] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [winCelebrationKey, setWinCelebrationKey] = useState(0);
 
   const doorsRef = useRef<DoorState[]>(doors);
   doorsRef.current = doors;
@@ -129,7 +130,6 @@ export function App() {
       }
 
       setErrorMessage(null);
-      setStatusMessage(null);
       setDoors((prev) =>
         prev.map((d) => (d.day === day ? { ...d, loading: true } : d)),
       );
@@ -144,19 +144,7 @@ export function App() {
 
         if (result.status === "won") {
           playWinChord();
-          setStatusMessage(
-            `Türchen ${day}: ${result.wins.length} Treffer gefunden!`,
-          );
-        } else if (result.status === "text_match") {
-          setStatusMessage(
-            `Türchen ${day}: Möglicher Texttreffer – bitte prüfen.`,
-          );
-        } else if (result.status === "error") {
-          setStatusMessage(
-            `Türchen ${day}: Auswertung fehlgeschlagen (${result.error ?? "Unbekannter Fehler"}).`,
-          );
-        } else if (result.status === "no_win") {
-          setStatusMessage(`Türchen ${day}: Leider kein Gewinn.`);
+          setWinCelebrationKey((k) => k + 1);
         }
       } catch (err) {
         setDoors((prev) =>
@@ -175,7 +163,6 @@ export function App() {
   const handleCheckAll = useCallback(async () => {
     setCheckingAll(true);
     setErrorMessage(null);
-    setStatusMessage(null);
 
     try {
       const response = await checkAllDays();
@@ -196,12 +183,8 @@ export function App() {
       const totalWins = response.wins.length;
       if (totalWins > 0) {
         playWinChord();
+        setWinCelebrationKey((k) => k + 1);
       }
-      setStatusMessage(
-        totalWins > 0
-          ? `Alle verfügbaren Türchen ausgewertet: ${totalWins} Gewinn(e) gefunden!`
-          : `Alle ${response.days.length} verfügbaren Türchen ausgewertet – bisher keine Gewinne.`,
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -252,6 +235,7 @@ export function App() {
       <Snowfall />
       <SantaSleighFlyover />
       <FairyLights />
+      <WinCelebration triggerKey={winCelebrationKey} />
 
       <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-col gap-5 px-3 pt-2 sm:px-6">
         {/* Compact Festive Header */}
@@ -326,12 +310,7 @@ export function App() {
             </button>
           </div>
 
-          {/* Feedback / Error Banners */}
-          {statusMessage && (
-            <p className="mt-3 rounded-xl border border-amber-300/30 bg-emerald-900/60 px-3 py-2 text-xs font-medium text-amber-100">
-              {statusMessage}
-            </p>
-          )}
+          {/* Error Banner */}
           {errorMessage && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/50 bg-rose-950/80 px-3 py-2 text-xs text-rose-100">
               <span>{errorMessage}</span>

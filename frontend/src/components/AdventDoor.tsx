@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  Check,
   Gift,
   Loader2,
   Lock,
   SearchCheck,
   Sparkles,
+  X,
 } from "lucide-react";
 import type { DoorState } from "../types/api";
 
@@ -47,7 +47,7 @@ export function AdventDoor({ door, onCheckDay }: AdventDoorProps) {
       "animate-gold-glow cursor-pointer border-amber-300 bg-gradient-to-br from-amber-500/35 via-amber-700/40 to-rose-900/50 text-amber-100 hover:scale-105 active:scale-95";
   } else if (door.status === "no_win") {
     stateClasses =
-      "cursor-pointer border-emerald-700/60 bg-emerald-950/75 text-emerald-200/90 hover:border-emerald-500/70 hover:bg-emerald-900/70 active:scale-95";
+      "cursor-pointer border-rose-500/45 bg-rose-950/45 text-rose-100/90 hover:border-rose-400/70 hover:bg-rose-950/65 active:scale-95";
   } else if (door.status === "text_match") {
     stateClasses =
       "cursor-pointer border-amber-400/80 bg-amber-950/70 text-amber-200 hover:scale-105 active:scale-95";
@@ -71,7 +71,7 @@ export function AdventDoor({ door, onCheckDay }: AdventDoorProps) {
       case "won":
         return <Sparkles className="h-5 w-5 text-amber-300" />;
       case "no_win":
-        return <Check className="h-5 w-5 text-emerald-400" />;
+        return <X className="h-5 w-5 text-rose-400" />;
       case "text_match":
         return <SearchCheck className="h-5 w-5 text-amber-300" />;
       case "error":

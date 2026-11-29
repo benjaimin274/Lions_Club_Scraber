@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -9,6 +8,7 @@ import {
   Sparkles,
   Trophy,
   X,
+  XCircle,
 } from "lucide-react";
 import type { DoorState, WinRecord } from "../types/api";
 
@@ -139,7 +139,7 @@ export function DayDetailModal({
             </div>
           ) : door.status === "won" ? (
             <div className="space-y-4">
-              <div className="flex items-center gap-3 rounded-2xl border border-amber-300/60 bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-rose-800/25 p-4">
+              <div className="animate-win-pop flex items-center gap-3 rounded-2xl border border-amber-300/60 bg-gradient-to-r from-amber-500/25 via-amber-600/20 to-rose-800/25 p-4">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300">
                   <Trophy className="h-5 w-5" />
                 </div>
@@ -217,13 +217,13 @@ export function DayDetailModal({
               </div>
             </div>
           ) : door.status === "no_win" ? (
-            <div className="flex items-start gap-3 rounded-2xl border border-emerald-700/50 bg-emerald-950/60 p-4">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+            <div className="flex items-start gap-3 rounded-2xl border border-rose-500/45 bg-rose-950/45 p-4">
+              <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
               <div>
                 <p className="text-sm font-semibold text-amber-50">
                   Leider kein Treffer bei deinen Losnummern.
                 </p>
-                <p className="mt-1 text-xs text-emerald-200/75">
+                <p className="mt-1 text-xs text-rose-200/80">
                   Vielleicht bringt dir das nächste Türchen mehr Glück!
                 </p>
               </div>
