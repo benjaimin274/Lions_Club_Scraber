@@ -8,3 +8,15 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    try {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Silently ignore registration failures in restricted contexts.
+      });
+    } catch {
+      // Silently ignore synchronous registration failures.
+    }
+  });
+}

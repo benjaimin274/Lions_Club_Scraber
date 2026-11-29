@@ -480,6 +480,22 @@ def create_app(
                 if not candidate.is_relative_to(resolved_dist):
                     raise HTTPException(status_code=404, detail="Not Found")
                 if candidate.is_file():
+                    if candidate.suffix == ".webmanifest":
+                        return FileResponse(
+                            candidate,
+                            media_type="application/manifest+json",
+                        )
+                    if normalized == "sw.js":
+                        return FileResponse(
+                            candidate,
+                            media_type="application/javascript",
+                            headers={"Cache-Control": "no-cache"},
+                        )
+                    if normalized.startswith("icons/") and candidate.suffix == ".png":
+                        return FileResponse(
+                            candidate,
+                            media_type="image/png",
+                        )
                     return FileResponse(candidate)
 
             return FileResponse(index_file)
