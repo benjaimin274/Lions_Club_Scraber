@@ -1,13 +1,16 @@
+from collections.abc import Iterable
 from datetime import datetime
+import inspect
 from io import StringIO
 import re
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 import pandas as pd
 import requests
 
-from backend.config import Settings
+from backend.config import DEFAULT_ALLOWED_SCRAPE_HOSTS, Settings
 
 EXPECTED_COL_NAMES = ["Sponsor", "Gewinn", "Gewinnzahl"]
 DATE_URL_RE = re.compile(
@@ -17,6 +20,89 @@ DATE_TOKEN_RE = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b
 DEFAULT_HEADERS = {
     "User-Agent": "LionsClubAdventskalenderChecker/1.0 (+https://lionshorbsulz.de)"
 }
+
+
+class UnsafeScrapeUrlError(ValueError):
+    """Raised when a scrape target or redirect URL violates the SSRF allowlist."""
+
+
+def validate_scrape_url(
+    url: str,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
+) -> str:
+    """Validate that a scrape URL uses HTTPS, has no userinfo, and targets an allowed host."""
+    if not isinstance(url, str) or not url.strip():
+        raise UnsafeScrapeUrlError("Scrape URL must be a non-empty string.")
+
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise UnsafeScrapeUrlError(f"Malformed scrape URL: {url}") from exc
+
+    if parsed.scheme.lower() != "https":
+        raise UnsafeScrapeUrlError(f"Disallowed URL scheme for scraping: {parsed.scheme!r}")
+
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise UnsafeScrapeUrlError("Scrape URL must not contain embedded credentials.")
+
+    allowed_set = {host.strip().lower() for host in allowed_hosts if host and host.strip()}
+    hostname = (parsed.hostname or "").lower()
+    if not hostname or hostname not in allowed_set:
+        raise UnsafeScrapeUrlError(f"Disallowed scrape host: {hostname!r}")
+
+    return url
+
+
+def _supports_allow_redirects(session_get: Any) -> bool:
+    try:
+        sig = inspect.signature(session_get)
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.kind == inspect.Parameter.VAR_KEYWORD or param.name == "allow_redirects"
+        for param in sig.parameters.values()
+    )
+
+
+def _extract_location_header(response: Any) -> str | None:
+    headers = getattr(response, "headers", None) or {}
+    for key, value in headers.items():
+        if str(key).lower() == "location":
+            return str(value)
+    return None
+
+
+def _safe_get(
+    session: Any,
+    url: str,
+    timeout: float,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
+    max_redirects: int = 5,
+) -> Any:
+    """Fetch an allowlisted HTTPS URL and validate any HTTP 3xx redirect targets."""
+    current_url = validate_scrape_url(url, allowed_hosts=allowed_hosts)
+    use_allow_redirects = _supports_allow_redirects(session.get)
+
+    for hop in range(max_redirects + 1):
+        if use_allow_redirects:
+            response = session.get(current_url, timeout=timeout, allow_redirects=False)
+        else:
+            response = session.get(current_url, timeout=timeout)
+
+        if 300 <= response.status_code < 400:
+            location = _extract_location_header(response)
+            if not location:
+                return response
+            next_url = urljoin(current_url, location)
+            current_url = validate_scrape_url(next_url, allowed_hosts=allowed_hosts)
+            if hop >= max_redirects:
+                raise requests.TooManyRedirects(f"Exceeded {max_redirects} redirects")
+            continue
+
+        return response
+
+    raise requests.TooManyRedirects(f"Exceeded {max_redirects} redirects")
 
 
 def _create_session() -> requests.Session:
@@ -30,19 +116,30 @@ def extract_url(
     url: str,
     session: requests.Session | None = None,
     timeout: float = 10,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
 ) -> int:
-    """Fetch a tag archive page and append post URLs found in entry headers."""
+    """Fetch a tag archive page and append allowlisted post URLs found in entry headers."""
     own_session = session is None
     active_session = session or _create_session()
     try:
-        response = active_session.get(url, timeout=timeout)
+        response = _safe_get(
+            active_session,
+            url,
+            timeout=timeout,
+            allowed_hosts=allowed_hosts,
+        )
         if response.status_code >= 400:
             return response.status_code
         soup = BeautifulSoup(response.text, "html.parser")
         for header in soup.find_all("header", class_="entry-header"):
             anchor = header.find("a")
             if anchor and anchor.get("href"):
-                urls.append(anchor["href"])
+                candidate = urljoin(url, anchor["href"])
+                try:
+                    valid_url = validate_scrape_url(candidate, allowed_hosts=allowed_hosts)
+                except UnsafeScrapeUrlError:
+                    continue
+                urls.append(valid_url)
         return response.status_code
     finally:
         if own_session:
@@ -63,6 +160,7 @@ def get_urls(
     max_pages: int = 10,
     timeout: float = 10,
     session: requests.Session | None = None,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
 ) -> list[str]:
     """Collect post URLs across paginated tag pages within max_pages bounds."""
     if max_pages < 1:
@@ -78,7 +176,13 @@ def get_urls(
             page_url = f"{base}/" if page_num == 1 else f"{base}/page/{page_num}/"
             before_count = len(urls)
             try:
-                status = extract_url(urls, page_url, session=active_session, timeout=timeout)
+                status = extract_url(
+                    urls,
+                    page_url,
+                    session=active_session,
+                    timeout=timeout,
+                    allowed_hosts=allowed_hosts,
+                )
             except requests.RequestException:
                 break
 
@@ -141,12 +245,18 @@ def get_table(
     url: str,
     session: requests.Session | None = None,
     timeout: float = 10,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
 ) -> pd.DataFrame | None:
     """Fetch a post URL and extract its winning-numbers table."""
     own_session = session is None
     active_session = session or _create_session()
     try:
-        response = active_session.get(url, timeout=timeout)
+        response = _safe_get(
+            active_session,
+            url,
+            timeout=timeout,
+            allowed_hosts=allowed_hosts,
+        )
         if response.status_code >= 400:
             return None
         return get_table_from_html(response.text)
@@ -266,6 +376,7 @@ def scrape_day(
     ticket_numbers: list[int],
     session: requests.Session | None = None,
     timeout: float = 10,
+    allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
 ) -> dict[str, Any]:
     """Scrape a single post URL and return a structured per-day result."""
     base_result: dict[str, Any] = {
@@ -284,7 +395,12 @@ def scrape_day(
     own_session = session is None
     active_session = session or _create_session()
     try:
-        response = active_session.get(url, timeout=timeout)
+        response = _safe_get(
+            active_session,
+            url,
+            timeout=timeout,
+            allowed_hosts=allowed_hosts,
+        )
         if response.status_code >= 400:
             base_result["error"] = f"HTTP {response.status_code}"
             return base_result
@@ -331,6 +447,7 @@ def scrape_all_days(
             max_pages=settings.max_pages,
             timeout=settings.request_timeout,
             session=active_session,
+            allowed_hosts=settings.allowed_scrape_hosts,
         )
         year_prefix = f"/{settings.advent_year}/"
         relevant_urls = [u for u in urls if year_prefix in u]
@@ -345,6 +462,7 @@ def scrape_all_days(
                 ticket_numbers=settings.ticket_numbers,
                 session=active_session,
                 timeout=settings.request_timeout,
+                allowed_hosts=settings.allowed_scrape_hosts,
             )
             days.append(day_result)
             all_wins.extend(day_result["wins"])
