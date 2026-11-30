@@ -213,14 +213,31 @@ def get_date(url: str) -> str | None:
 
 
 def get_day(url: str) -> int | None:
-    """Extract Advent day (1..24) from a post URL, or None if out of range."""
+    """Extract Advent day (1..24) from a December post URL, or None if out of range."""
     match = _parse_url_parts(url)
     if not match:
+        return None
+    if int(match.group("month")) != 12:
         return None
     day = int(match.group("day"))
     if 1 <= day <= 24:
         return day
     return None
+
+
+def collect_advent_day_urls(urls: Iterable[str], advent_year: int) -> dict[int, str]:
+    """Map Advent day (1..24) to the first matching December post URL for advent_year."""
+    day_urls: dict[int, str] = {}
+    for url in urls:
+        match = _parse_url_parts(url)
+        if not match:
+            continue
+        if int(match.group("year")) != advent_year or int(match.group("month")) != 12:
+            continue
+        day = int(match.group("day"))
+        if 1 <= day <= 24 and day not in day_urls:
+            day_urls[day] = url
+    return day_urls
 
 
 def title_of_article(url: str) -> str | None:
@@ -476,8 +493,8 @@ def scrape_all_days(
             session=active_session,
             allowed_hosts=settings.allowed_scrape_hosts,
         )
-        year_prefix = f"/{settings.advent_year}/"
-        relevant_urls = [u for u in urls if year_prefix in u]
+        day_urls = collect_advent_day_urls(urls, settings.advent_year)
+        relevant_urls = list(day_urls.values())
 
         days: list[dict[str, Any]] = []
         all_wins: list[dict[str, Any]] = []

@@ -122,6 +122,14 @@ def test_regex_parses_date_day_and_title_from_url():
     assert get_date(url_25) == "25.12.2025"
     assert get_day(url_25) is None
 
+    # Non-December posts must never be treated as Advent days
+    for non_dec_url, expected_date in [
+        ("https://lionshorbsulz.de/2026/11/05/hier-gibt-es-unseren-lions-adventskalender/", "05.11.2026"),
+        ("https://lionshorbsulz.de/2026/02/02/gewinnerin-kommt-aus-bieringen/", "02.02.2026"),
+    ]:
+        assert get_date(non_dec_url) == expected_date
+        assert get_day(non_dec_url) is None
+
 
 def test_fix_table_handles_headers_columns_and_non_numeric():
     # With header row
@@ -240,3 +248,63 @@ def test_scrape_day_text_fallback_matches_written_number_words(monkeypatch) -> N
     assert result["needs_review"] is True
     assert result["text_matches"][0]["ticket_number"] == "sechshundertdreißig"
     assert "Sechshundertdreißig" in result["text_matches"][0]["excerpt"]
+
+
+def test_scrape_all_days_ignores_non_december_and_out_of_range_posts() -> None:
+    from backend.config import Settings
+    from backend.scraper import scrape_all_days
+
+    tag_html = """
+    <html><body>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2026/11/05/verkaufsstart/">Nov 5</a></header>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2026/10/25/ankuendigung/">Oct 25</a></header>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2026/02/02/gewinnerin/">Feb 2</a></header>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2026/12/25/weihnachten/">Dec 25</a></header>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2025/12/01/vorjahr/">Last Year</a></header>
+    </body></html>
+    """
+    session_empty = MagicMock()
+    session_empty.get.return_value = _mock_response(200, tag_html)
+
+    settings = Settings(
+        ticket_numbers=[630],
+        advent_year=2026,
+        base_tag_url="https://lionshorbsulz.de/tag/adventskalender/",
+        stop_url="",
+        max_pages=1,
+        request_timeout=5.0,
+    )
+    empty_res = scrape_all_days(settings, session=session_empty)
+    assert empty_res == {
+        "year": 2026,
+        "days": [],
+        "wins": [],
+        "needs_review": [],
+    }
+    assert session_empty.get.call_count == 1
+
+    # When a valid December 1..24 post exists alongside non-December posts, only it is scraped
+    day1_url = "https://lionshorbsulz.de/2026/12/01/tag-1/"
+    mixed_tag_html = tag_html.replace(
+        "</body>",
+        f'<header class="entry-header"><a href="{day1_url}">Dec 1</a></header></body>',
+    )
+    day1_html = """
+    <html><body>
+      <table class="has-fixed-layout">
+        <tr><th>Sponsor</th><th>Gewinn</th><th>Gewinnzahl</th></tr>
+        <tr><td>Bäckerei</td><td>Gutschein</td><td>630</td></tr>
+      </table>
+    </body></html>
+    """
+    session_mixed = MagicMock()
+    session_mixed.get.side_effect = [
+        _mock_response(200, mixed_tag_html),
+        _mock_response(200, day1_html),
+    ]
+    mixed_res = scrape_all_days(settings, session=session_mixed)
+    assert [d["day"] for d in mixed_res["days"]] == [1]
+    assert len(mixed_res["wins"]) == 1
+    assert mixed_res["wins"][0]["Gewinnzahl"] == 630
+    assert mixed_res["needs_review"] == []
+    assert session_mixed.get.call_count == 2

@@ -20,8 +20,8 @@ import requests
 from backend.config import Settings, load_settings
 from backend.scraper import (
     UnsafeScrapeUrlError,
+    collect_advent_day_urls,
     get_date,
-    get_day,
     get_urls,
     scrape_all_days,
     scrape_day,
@@ -261,16 +261,7 @@ def _collect_year_day_urls(settings: Settings) -> dict[int, str]:
         if _supports_kwarg(get_urls, "allowed_hosts"):
             kwargs["allowed_hosts"] = settings.allowed_scrape_hosts
         urls = get_urls(**kwargs)
-
-        year_month_prefix = f"/{settings.advent_year}/12/"
-        day_urls: dict[int, str] = {}
-        for url in urls:
-            if year_month_prefix not in url:
-                continue
-            day = get_day(url)
-            if day is not None and day not in day_urls:
-                day_urls[day] = url
-        return day_urls
+        return collect_advent_day_urls(urls, settings.advent_year)
 
     cache_key = (
         "year_day_urls",

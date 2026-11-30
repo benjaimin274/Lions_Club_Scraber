@@ -173,3 +173,36 @@ def test_check_today_and_check_all_aggregate_wins_and_errors(
     assert today_resp.status_code == 200
     today_data = today_resp.json()
     assert "status" in today_data
+
+
+def test_check_all_ignores_non_december_posts(
+    api_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tag_html = (
+        "<html><body>"
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/11/05/verkaufsstart/">Nov 5</a></header>'
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/10/25/ankuendigung/">Oct 25</a></header>'
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/02/02/gewinnerin/">Feb 2</a></header>'
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2025/12/01/vorjahr/">2025 Dec 1</a></header>'
+        "</body></html>"
+    )
+    requested_urls: list[str] = []
+
+    def fake_get(self: requests.Session, url: str, timeout: float = 10) -> MagicMock:
+        requested_urls.append(url)
+        if "tag/adventskalender" in url:
+            return _mock_response(tag_html)
+        return _mock_response("", status_code=404)
+
+    monkeypatch.setattr(requests.Session, "get", fake_get)
+
+    response = api_client.get("/api/check/all")
+    assert response.status_code == 200
+    assert response.json() == {
+        "year": 2026,
+        "days": [],
+        "wins": [],
+        "needs_review": [],
+    }
+    assert requested_urls == ["https://lionshorbsulz.de/tag/adventskalender/"]
