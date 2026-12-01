@@ -46,6 +46,16 @@ def test_config_loads_comma_separated_ticket_numbers(monkeypatch):
     assert settings.request_timeout == 12
 
 
+def test_config_defaults_to_year_december_archive(monkeypatch):
+    monkeypatch.delenv("BASE_TAG_URL", raising=False)
+    monkeypatch.setenv("ADVENT_YEAR", "2027")
+    monkeypatch.setenv("TICKET_NUMBERS", "230")
+
+    settings = load_settings(env_file=None)
+    assert settings.advent_year == 2027
+    assert settings.base_tag_url == "https://lionshorbsulz.de/2027/12/"
+
+
 def test_extract_url_and_bounded_pagination(monkeypatch):
     page1_html = """
     <html><body>
@@ -281,7 +291,7 @@ def test_scrape_all_days_ignores_non_december_and_out_of_range_posts() -> None:
         "wins": [],
         "needs_review": [],
     }
-    assert session_empty.get.call_count == 1
+    assert session_empty.get.call_count == 2
 
     # When a valid December 1..24 post exists alongside non-December posts, only it is scraped
     day1_url = "https://lionshorbsulz.de/2026/12/01/tag-1/"
@@ -300,6 +310,7 @@ def test_scrape_all_days_ignores_non_december_and_out_of_range_posts() -> None:
     session_mixed = MagicMock()
     session_mixed.get.side_effect = [
         _mock_response(200, mixed_tag_html),
+        _mock_response(404, "Not Found"),
         _mock_response(200, day1_html),
     ]
     mixed_res = scrape_all_days(settings, session=session_mixed)
@@ -307,4 +318,73 @@ def test_scrape_all_days_ignores_non_december_and_out_of_range_posts() -> None:
     assert len(mixed_res["wins"]) == 1
     assert mixed_res["wins"][0]["Gewinnzahl"] == 630
     assert mixed_res["needs_review"] == []
-    assert session_mixed.get.call_count == 2
+    assert session_mixed.get.call_count == 3
+
+
+def test_scrape_all_days_discovers_untagged_december_posts_and_handles_same_day_news() -> None:
+    from backend.config import Settings
+    from backend.scraper import scrape_all_days
+
+    tag_html = """
+    <html><body>
+      <header class="entry-header"><a href="https://lionshorbsulz.de/2026/11/05/verkaufsstart/">Nov 5</a></header>
+    </body></html>
+    """
+    day1_url = "https://lionshorbsulz.de/2026/12/01/das-erste-tuerchen-ist-offen-1-dezember-2026/"
+    day5_news_url = "https://lionshorbsulz.de/2026/12/05/rueckblick-vereinsabend/"
+    day5_advent_url = "https://lionshorbsulz.de/2026/12/05/gewinnzahlen-5-dezember/"
+
+    dec_html = f"""
+    <html><body>
+      <header class="entry-header"><a href="{day5_news_url}">Vereinsabend</a></header>
+      <header class="entry-header"><a href="{day5_advent_url}">Türchen 5</a></header>
+      <header class="entry-header"><a href="{day1_url}">Türchen 1</a></header>
+    </body></html>
+    """
+    day1_html = """
+    <html><body>
+      <table class="has-fixed-layout">
+        <tr><th>Sponsor</th><th>Gewinn</th><th>Gewinnzahl</th></tr>
+        <tr><td>Autofit</td><td>Öl-Service</td><td>230</td></tr>
+      </table>
+    </body></html>
+    """
+    day5_news_html = "<html><body><div class='entry-content'><p>Schöner Vereinsabend.</p></div></body></html>"
+    day5_advent_html = """
+    <html><body>
+      <table class="has-fixed-layout">
+        <tr><th>Sponsor</th><th>Gewinn</th><th>Gewinnzahl</th></tr>
+        <tr><td>Bäckerei</td><td>20 €</td><td>999</td></tr>
+      </table>
+    </body></html>
+    """
+
+    def route_get(url: str, timeout: float = 5.0, allow_redirects: bool = False) -> MagicMock:
+        responses = {
+            "https://lionshorbsulz.de/tag/adventskalender/": _mock_response(200, tag_html),
+            "https://lionshorbsulz.de/2026/12/": _mock_response(200, dec_html),
+            day1_url: _mock_response(200, day1_html),
+            day5_news_url: _mock_response(200, day5_news_html),
+            day5_advent_url: _mock_response(200, day5_advent_html),
+        }
+        return responses.get(url, _mock_response(404, "Not Found"))
+
+    session = MagicMock()
+    session.get.side_effect = route_get
+
+    settings = Settings(
+        ticket_numbers=[230],
+        advent_year=2026,
+        base_tag_url="https://lionshorbsulz.de/tag/adventskalender/",
+        stop_url="https://lionshorbsulz.de/2026/12/01/die-ersten-gewinnzahlen-2026/",
+        max_pages=2,
+        request_timeout=5.0,
+    )
+    result = scrape_all_days(settings, session=session)
+    by_day = {d["day"]: d for d in result["days"]}
+    assert sorted(by_day) == [1, 5]
+    assert by_day[1]["status"] == "won"
+    assert by_day[5]["status"] == "no_win"
+    assert by_day[5]["url"] == day5_advent_url
+    assert result["wins"][0]["Gewinnzahl"] == 230
+    assert result["needs_review"] == []

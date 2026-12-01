@@ -20,11 +20,12 @@ import requests
 from backend.config import Settings, load_settings
 from backend.scraper import (
     UnsafeScrapeUrlError,
-    collect_advent_day_urls,
+    collect_advent_day_candidates,
     get_date,
     get_urls,
     scrape_all_days,
     scrape_day,
+    scrape_day_candidates,
     title_of_article,
 )
 
@@ -250,8 +251,8 @@ def _unavailable_day_result(day: int | None, date_str: str) -> dict[str, Any]:
     }
 
 
-def _collect_year_day_urls(settings: Settings) -> dict[int, str]:
-    def _compute() -> dict[int, str]:
+def _collect_year_day_candidates(settings: Settings) -> dict[int, list[str]]:
+    def _compute() -> dict[int, list[str]]:
         kwargs: dict[str, Any] = {
             "base_tag_url": settings.base_tag_url,
             "stop_url": settings.stop_url,
@@ -260,11 +261,13 @@ def _collect_year_day_urls(settings: Settings) -> dict[int, str]:
         }
         if _supports_kwarg(get_urls, "allowed_hosts"):
             kwargs["allowed_hosts"] = settings.allowed_scrape_hosts
+        if _supports_kwarg(get_urls, "advent_year"):
+            kwargs["advent_year"] = settings.advent_year
         urls = get_urls(**kwargs)
-        return collect_advent_day_urls(urls, settings.advent_year)
+        return collect_advent_day_candidates(urls, settings.advent_year)
 
     cache_key = (
-        "year_day_urls",
+        "year_day_candidates",
         settings.advent_year,
         settings.base_tag_url,
         settings.stop_url,
@@ -296,10 +299,11 @@ def get_calendar(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     """Return a 24-day overview of available Advent posts."""
 
     def _compute() -> dict[str, Any]:
-        day_urls = _collect_year_day_urls(settings)
+        day_candidates = _collect_year_day_candidates(settings)
         days: list[dict[str, Any]] = []
         for day in range(1, 25):
-            url = day_urls.get(day)
+            candidates = day_candidates.get(day)
+            url = candidates[0] if candidates else None
             if url:
                 days.append(
                     {
@@ -343,9 +347,9 @@ def check_day(
     """Check winning numbers for a specific Advent day (1..24)."""
 
     def _compute() -> dict[str, Any]:
-        day_urls = _collect_year_day_urls(settings)
-        url = day_urls.get(day)
-        if not url:
+        day_candidates = _collect_year_day_candidates(settings)
+        candidates = day_candidates.get(day)
+        if not candidates:
             return _unavailable_day_result(day, f"{day:02d}.12.{settings.advent_year}")
         kwargs: dict[str, Any] = {
             "ticket_numbers": settings.ticket_numbers,
@@ -355,7 +359,7 @@ def check_day(
             kwargs["allowed_hosts"] = settings.allowed_scrape_hosts
         if _supports_kwarg(scrape_day, "ticket_words"):
             kwargs["ticket_words"] = settings.ticket_number_words
-        return scrape_day(url, **kwargs)
+        return scrape_day_candidates(candidates, scrape_fn=scrape_day, **kwargs)
 
     cache_key = ("check_day", day, _settings_cache_key(settings))
     return _cached_scrape(cache_key, settings.cache_ttl_seconds, _compute)

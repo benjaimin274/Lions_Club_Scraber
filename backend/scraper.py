@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 import inspect
 from io import StringIO
@@ -13,6 +13,14 @@ import requests
 from backend.config import DEFAULT_ALLOWED_SCRAPE_HOSTS, Settings
 
 EXPECTED_COL_NAMES = ["Sponsor", "Gewinn", "Gewinnzahl"]
+ADVENT_SLUG_HINTS = (
+    "tuerchen",
+    "türchen",
+    "gewinnzahl",
+    "adventskalender",
+    "kalender",
+    "dezember",
+)
 DATE_URL_RE = re.compile(
     r"/(?P<year>\d{4})/(?P<month>\d{2})/(?P<day>\d{2})/(?P<slug>[^/]+)/?"
 )
@@ -154,6 +162,57 @@ def filter_urls(urls: list[str], stop_url: str) -> list[str]:
     return list(urls)
 
 
+def _build_source_urls(base_tag_url: str, advent_year: int | None) -> list[str]:
+    """Build deduplicated archive URLs, adding the December archive for advent_year."""
+    sources = [base_tag_url]
+    if advent_year is None:
+        return sources
+
+    try:
+        parsed = urlsplit(base_tag_url)
+    except ValueError:
+        return sources
+
+    if parsed.scheme and parsed.netloc:
+        december_url = f"{parsed.scheme}://{parsed.netloc}/{advent_year}/12/"
+        if december_url.rstrip("/") != base_tag_url.rstrip("/"):
+            sources.append(december_url)
+    return sources
+
+
+def _paginate_archive_urls(
+    archive_url: str,
+    stop_url: str,
+    max_pages: int,
+    timeout: float,
+    session: requests.Session,
+    allowed_hosts: Iterable[str],
+) -> list[str]:
+    """Collect post URLs from a single paginated WordPress archive."""
+    urls: list[str] = []
+    base = archive_url.rstrip("/")
+
+    for page_num in range(1, max_pages + 1):
+        page_url = f"{base}/" if page_num == 1 else f"{base}/page/{page_num}/"
+        before_count = len(urls)
+        try:
+            status = extract_url(
+                urls,
+                page_url,
+                session=session,
+                timeout=timeout,
+                allowed_hosts=allowed_hosts,
+            )
+        except requests.RequestException:
+            break
+
+        if status >= 400 or len(urls) == before_count:
+            break
+        if stop_url and stop_url in urls:
+            break
+    return filter_urls(urls, stop_url) if stop_url else urls
+
+
 def get_urls(
     base_tag_url: str,
     stop_url: str,
@@ -161,36 +220,39 @@ def get_urls(
     timeout: float = 10,
     session: requests.Session | None = None,
     allowed_hosts: Iterable[str] = DEFAULT_ALLOWED_SCRAPE_HOSTS,
+    advent_year: int | None = None,
 ) -> list[str]:
-    """Collect post URLs across paginated tag pages within max_pages bounds."""
+    """Collect post URLs across configured archive pages within max_pages bounds."""
     if max_pages < 1:
         return []
 
     own_session = session is None
     active_session = session or _create_session()
-    urls: list[str] = []
-    base = base_tag_url.rstrip("/")
+    source_urls = _build_source_urls(base_tag_url, advent_year)
+    collected: list[str] = []
 
     try:
-        for page_num in range(1, max_pages + 1):
-            page_url = f"{base}/" if page_num == 1 else f"{base}/page/{page_num}/"
-            before_count = len(urls)
-            try:
-                status = extract_url(
-                    urls,
-                    page_url,
-                    session=active_session,
+        if len(source_urls) == 1:
+            return _paginate_archive_urls(
+                archive_url=source_urls[0],
+                stop_url=stop_url,
+                max_pages=max_pages,
+                timeout=timeout,
+                session=active_session,
+                allowed_hosts=allowed_hosts,
+            )
+        for source_url in source_urls:
+            collected.extend(
+                _paginate_archive_urls(
+                    archive_url=source_url,
+                    stop_url=stop_url,
+                    max_pages=max_pages,
                     timeout=timeout,
+                    session=active_session,
                     allowed_hosts=allowed_hosts,
                 )
-            except requests.RequestException:
-                break
-
-            if status >= 400 or len(urls) == before_count:
-                break
-            if stop_url and stop_url in urls:
-                break
-        return filter_urls(urls, stop_url) if stop_url else urls
+            )
+        return list(dict.fromkeys(collected))
     finally:
         if own_session:
             active_session.close()
@@ -225,9 +287,17 @@ def get_day(url: str) -> int | None:
     return None
 
 
-def collect_advent_day_urls(urls: Iterable[str], advent_year: int) -> dict[int, str]:
-    """Map Advent day (1..24) to the first matching December post URL for advent_year."""
-    day_urls: dict[int, str] = {}
+def _has_advent_slug_hint(url: str) -> bool:
+    slug = (title_of_article(url) or "").lower()
+    return any(hint in slug for hint in ADVENT_SLUG_HINTS)
+
+
+def collect_advent_day_candidates(
+    urls: Iterable[str],
+    advent_year: int,
+) -> dict[int, list[str]]:
+    """Map Advent day (1..24) to ordered candidate post URLs for advent_year."""
+    day_candidates: dict[int, list[str]] = {}
     for url in urls:
         match = _parse_url_parts(url)
         if not match:
@@ -235,9 +305,26 @@ def collect_advent_day_urls(urls: Iterable[str], advent_year: int) -> dict[int, 
         if int(match.group("year")) != advent_year or int(match.group("month")) != 12:
             continue
         day = int(match.group("day"))
-        if 1 <= day <= 24 and day not in day_urls:
-            day_urls[day] = url
-    return day_urls
+        if 1 <= day <= 24:
+            bucket = day_candidates.setdefault(day, [])
+            if url not in bucket:
+                bucket.append(url)
+
+    for day, bucket in day_candidates.items():
+        if len(bucket) > 1:
+            day_candidates[day] = sorted(
+                bucket,
+                key=lambda candidate: 0 if _has_advent_slug_hint(candidate) else 1,
+            )
+    return day_candidates
+
+
+def collect_advent_day_urls(urls: Iterable[str], advent_year: int) -> dict[int, str]:
+    """Map Advent day (1..24) to the highest-priority matching December post URL."""
+    return {
+        day: candidates[0]
+        for day, candidates in collect_advent_day_candidates(urls, advent_year).items()
+    }
 
 
 def title_of_article(url: str) -> str | None:
@@ -477,6 +564,38 @@ def scrape_day(
     return base_result
 
 
+_RESULT_PRIORITY = {
+    "won": 0,
+    "no_win": 0,
+    "text_match": 1,
+    "error": 2,
+    "unavailable": 3,
+}
+
+
+def scrape_day_candidates(
+    urls: Sequence[str],
+    *,
+    scrape_fn: Callable[..., dict[str, Any]] = scrape_day,
+    **scrape_kwargs: Any,
+) -> dict[str, Any]:
+    """Scrape candidate URLs for a single Advent day, preferring valid table results."""
+    best_result: dict[str, Any] | None = None
+    best_rank = 99
+
+    for url in urls:
+        result = scrape_fn(url, **scrape_kwargs)
+        rank = _RESULT_PRIORITY.get(result.get("status", "error"), 2)
+        if rank == 0:
+            return result
+        if rank < best_rank:
+            best_result = result
+            best_rank = rank
+
+    assert best_result is not None
+    return best_result
+
+
 def scrape_all_days(
     settings: Settings,
     session: requests.Session | None = None,
@@ -492,17 +611,17 @@ def scrape_all_days(
             timeout=settings.request_timeout,
             session=active_session,
             allowed_hosts=settings.allowed_scrape_hosts,
+            advent_year=settings.advent_year,
         )
-        day_urls = collect_advent_day_urls(urls, settings.advent_year)
-        relevant_urls = list(day_urls.values())
+        day_candidates = collect_advent_day_candidates(urls, settings.advent_year)
 
         days: list[dict[str, Any]] = []
         all_wins: list[dict[str, Any]] = []
         needs_review: list[dict[str, Any]] = []
 
-        for url in relevant_urls:
-            day_result = scrape_day(
-                url,
+        for candidates in day_candidates.values():
+            day_result = scrape_day_candidates(
+                candidates,
                 ticket_numbers=settings.ticket_numbers,
                 session=active_session,
                 timeout=settings.request_timeout,

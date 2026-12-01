@@ -3,8 +3,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-DEFAULT_BASE_TAG_URL = "https://lionshorbsulz.de/tag/adventskalender/"
-DEFAULT_STOP_URL = "https://lionshorbsulz.de/2026/12/01/die-ersten-gewinnzahlen-2026/"
+DEFAULT_BASE_TAG_URL = "https://lionshorbsulz.de/2026/12/"
+DEFAULT_STOP_URL = "https://lionshorbsulz.de/2026/12/01/das-erste-tuerchen-ist-offen-1-dezember-2026/"
 DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173"]
 DEFAULT_ALLOWED_SCRAPE_HOSTS = ("lionshorbsulz.de", "www.lionshorbsulz.de")
 
@@ -73,10 +73,14 @@ def load_settings(env_file: str | Path | None = ".env") -> Settings:
             load_dotenv(env_path, override=False)
 
     raw_tickets = os.getenv("TICKET_NUMBERS", "")
+    advent_year = int(os.getenv("ADVENT_YEAR", "2026"))
+    default_base_url = f"https://lionshorbsulz.de/{advent_year}/12/"
+    raw_base_url = os.getenv("BASE_TAG_URL")
+    base_tag_url = raw_base_url.strip() if raw_base_url is not None and raw_base_url.strip() else default_base_url
     return Settings(
         ticket_numbers=_parse_ticket_numbers(raw_tickets),
-        advent_year=int(os.getenv("ADVENT_YEAR", "2026")),
-        base_tag_url=os.getenv("BASE_TAG_URL", DEFAULT_BASE_TAG_URL).strip(),
+        advent_year=advent_year,
+        base_tag_url=base_tag_url,
         stop_url=os.getenv("STOP_URL", DEFAULT_STOP_URL).strip(),
         max_pages=int(os.getenv("MAX_PAGES", "10")),
         request_timeout=float(os.getenv("REQUEST_TIMEOUT", "10")),

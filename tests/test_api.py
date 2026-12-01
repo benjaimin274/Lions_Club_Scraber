@@ -205,4 +205,59 @@ def test_check_all_ignores_non_december_posts(
         "wins": [],
         "needs_review": [],
     }
-    assert requested_urls == ["https://lionshorbsulz.de/tag/adventskalender/"]
+    assert requested_urls == [
+        "https://lionshorbsulz.de/tag/adventskalender/",
+        "https://lionshorbsulz.de/2026/12/",
+    ]
+
+
+def test_api_discovers_untagged_december_post_via_monthly_archive(
+    api_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tag_html = (
+        "<html><body>"
+        '<header class="entry-header"><a href="https://lionshorbsulz.de/2026/11/05/verkaufsstart/">Nov 5</a></header>'
+        "</body></html>"
+    )
+    day1_url = "https://lionshorbsulz.de/2026/12/01/das-erste-tuerchen-ist-offen-1-dezember-2026/"
+    dec_html = (
+        "<html><body>"
+        f'<header class="entry-header"><a href="{day1_url}">Türchen 1</a></header>'
+        "</body></html>"
+    )
+    day1_html = """
+    <html><body>
+      <table class="has-fixed-layout">
+        <tr><th>Sponsor</th><th>Gewinn</th><th>Gewinnzahl</th></tr>
+        <tr><td>Café</td><td>Kuchen</td><td>101</td></tr>
+      </table>
+    </body></html>
+    """
+
+    def fake_get(self: requests.Session, url: str, timeout: float = 10) -> MagicMock:
+        if url == "https://lionshorbsulz.de/tag/adventskalender/":
+            return _mock_response(tag_html)
+        if url == "https://lionshorbsulz.de/2026/12/":
+            return _mock_response(dec_html)
+        if url == day1_url:
+            return _mock_response(day1_html)
+        return _mock_response("", status_code=404)
+
+    monkeypatch.setattr(requests.Session, "get", fake_get)
+
+    cal_resp = api_client.get("/api/calendar")
+    assert cal_resp.status_code == 200
+    days = {slot["day"]: slot for slot in cal_resp.json()["days"]}
+    assert days[1]["available"] is True
+    assert days[1]["url"] == day1_url
+
+    day_resp = api_client.get("/api/check/day/1")
+    assert day_resp.status_code == 200
+    assert day_resp.json()["status"] == "won"
+    assert day_resp.json()["wins"][0]["Gewinnzahl"] == 101
+
+    all_resp = api_client.get("/api/check/all")
+    assert all_resp.status_code == 200
+    assert len(all_resp.json()["wins"]) == 1
+    assert all_resp.json()["wins"][0]["Gewinnzahl"] == 101
